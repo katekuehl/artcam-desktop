@@ -11,12 +11,24 @@ import numpy as np
 from PySide6.QtCore import Qt, Slot
 from PySide6.QtGui import QImage, QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import (
-    QApplication, QCheckBox, QComboBox, QFileDialog, QGridLayout, QHBoxLayout,
-    QLabel, QMainWindow, QMessageBox, QPushButton, QSizePolicy, QSpinBox,
-    QVBoxLayout, QWidget,
+    QApplication,
+    QCheckBox,
+    QComboBox,
+    QFileDialog,
+    QGridLayout,
+    QHBoxLayout,
+    QLabel,
+    QMainWindow,
+    QMessageBox,
+    QPushButton,
+    QSizePolicy,
+    QSpinBox,
+    QVBoxLayout,
+    QWidget,
 )
 
-from . import models, settings as settings_mod, storage
+from . import models, storage
+from . import settings as settings_mod
 from .camera import CameraWorker, FakeCamera, FrameSource, OpenCVCamera
 from .inference import InferenceWorker
 from .stylize import Stylizer
@@ -47,7 +59,7 @@ class ImageLabel(QLabel):
         self._pix = None if bgr is None else bgr_to_pixmap(bgr)
         self._rescale()
 
-    def resizeEvent(self, e):  # noqa: N802
+    def resizeEvent(self, e):
         super().resizeEvent(e)
         self._rescale()
 
@@ -294,7 +306,7 @@ class MainWindow(QMainWindow):
         self.stop_camera()
         self.infer.stop()
 
-    def closeEvent(self, e):  # noqa: N802
+    def closeEvent(self, e):
         self.shutdown()
         super().closeEvent(e)
 
@@ -312,7 +324,7 @@ def main(argv: list[str] | None = None) -> int:
         cfg.camera_index = args.camera
     factory = None
     if args.image:
-        factory = lambda _idx: FakeCamera(path=args.image)  # noqa: E731
+        factory = lambda _idx: FakeCamera(path=args.image)
     from .stylize import choose_providers
     stylizer = Stylizer(providers=choose_providers(forced=args.provider))
     win = MainWindow(source_factory=factory, stylizer=stylizer, cfg=cfg)

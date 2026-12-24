@@ -133,7 +133,7 @@ class CameraWorker(QThread):
         self._stop.set()
         self.wait(3000)
 
-    def run(self) -> None:  # noqa: D401 - QThread entry point
+    def run(self) -> None:
         t0 = time.monotonic()
         opened = False
         while not self._stop.is_set() and time.monotonic() - t0 < self.open_timeout:

@@ -20,8 +20,8 @@ import os
 import threading
 import time
 from collections import OrderedDict
+from collections.abc import Callable, Sequence
 from pathlib import Path
-from typing import Callable, Sequence
 
 import cv2
 import numpy as np
@@ -246,7 +246,7 @@ class Stylizer:
         with self._lock:  # ORT sessions are thread-safe, but keep timing honest
             try:
                 y = sess.run(None, {sess.get_inputs()[0].name: x})[0]
-            except Exception as e:  # noqa: BLE001
+            except Exception as e:
                 # An accelerator (e.g. CoreML) can fail at first run even when
                 # the session was created. Fall back to CPU for good.
                 if self.providers == ["CPUExecutionProvider"]:

@@ -8,7 +8,6 @@ from artcam.stylize import Stylizer, fit_size, postprocess, preprocess
 
 from .conftest import real_models_dir
 
-
 # -- pre / post-processing ---------------------------------------------------
 
 def test_preprocess_shape_dtype_range(image):

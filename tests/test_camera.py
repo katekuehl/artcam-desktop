@@ -25,7 +25,7 @@ class FakeCapture:
         self.props, self.released, self.queue = {}, False, list(self.frames)
         self.made.append(self)
 
-    def isOpened(self):  # noqa: N802
+    def isOpened(self):
         return self.backend in self.working
 
     def set(self, prop, value):

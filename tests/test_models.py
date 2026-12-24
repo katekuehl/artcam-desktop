@@ -10,7 +10,6 @@ import pytest
 
 from artcam import models
 
-
 PAYLOAD = b"fake onnx bytes" * 100
 PAYLOAD_SHA = hashlib.sha256(PAYLOAD).hexdigest()
 

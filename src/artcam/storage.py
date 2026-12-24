@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
+import re
 from datetime import datetime
 from pathlib import Path
-import re
 
 import cv2
 import numpy as np
@@ -28,7 +28,7 @@ def _write_png(path: Path, bgr: np.ndarray) -> None:
     # imencode + write_bytes handles non-ASCII paths on Windows (cv2.imwrite does not).
     ok, buf = cv2.imencode(".png", bgr)
     if not ok:
-        raise IOError(f"PNG encode failed for {path}")
+        raise OSError(f"PNG encode failed for {path}")
     path.write_bytes(buf.tobytes())
 
 

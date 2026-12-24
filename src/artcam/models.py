@@ -27,9 +27,9 @@ import os
 import shutil
 import tempfile
 import urllib.request
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable, Iterable
 
 from platformdirs import user_cache_dir
 

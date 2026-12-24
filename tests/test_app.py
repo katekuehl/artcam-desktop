@@ -8,11 +8,11 @@ import pytest
 
 pytest.importorskip("PySide6")
 
-from artcam import app as app_mod  # noqa: E402
-from artcam import models, settings  # noqa: E402
-from artcam.app import MainWindow  # noqa: E402
-from artcam.camera import FakeCamera, demo_frame  # noqa: E402
-from artcam.stylize import Stylizer  # noqa: E402
+from artcam import app as app_mod
+from artcam import models, settings
+from artcam.app import MainWindow
+from artcam.camera import FakeCamera, demo_frame
+from artcam.stylize import Stylizer
 
 pytestmark = pytest.mark.gui
 
