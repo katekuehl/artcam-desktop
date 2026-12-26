@@ -6,14 +6,13 @@ bundled default style.
 
 from __future__ import annotations
 
-import numpy as np
 import pytest
 
 pytest.importorskip("PySide6")
 
-from artcam import models, settings  # noqa: E402
-from artcam.camera import CameraWorker, FakeCamera, demo_frame  # noqa: E402
-from artcam.stylize import Stylizer  # noqa: E402
+from artcam import models, settings
+from artcam.camera import CameraWorker, FakeCamera, demo_frame
+from artcam.stylize import Stylizer
 
 pytestmark = pytest.mark.gui
 

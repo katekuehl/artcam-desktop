@@ -6,6 +6,7 @@ Frame sources are plain Python objects so tests can swap in a FakeCamera
 
 from __future__ import annotations
 
+import ctypes
 import sys
 import threading
 import time
@@ -17,9 +18,36 @@ from PySide6.QtCore import QThread, Signal
 
 
 class FrameSource(Protocol):
+    """A source may also have ``permission()``; see ``camera_permission``."""
+
     def open(self) -> bool: ...
     def read(self) -> np.ndarray | None: ...
     def release(self) -> None: ...
+
+
+# AVAuthorizationStatus values, plus None where there is nothing to ask.
+NOT_ASKED, RESTRICTED, DENIED, ALLOWED = 0, 1, 2, 3
+
+
+def camera_permission() -> int | None:
+    """macOS's answer to "may this app use the camera?", without opening it.
+
+    None on other systems, or if macOS can't be asked; then just try to open it.
+    """
+    if sys.platform != "darwin":
+        return None
+    try:
+        av = ctypes.CDLL("/System/Library/Frameworks/AVFoundation.framework/AVFoundation")
+        objc = ctypes.CDLL("/usr/lib/libobjc.A.dylib")
+        objc.objc_getClass.restype = objc.sel_registerName.restype = ctypes.c_void_p
+        objc.objc_getClass.argtypes = objc.sel_registerName.argtypes = [ctypes.c_char_p]
+        ask = ctypes.CFUNCTYPE(ctypes.c_long, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p)(
+            ("objc_msgSend", objc))
+        return ask(objc.objc_getClass(b"AVCaptureDevice"),
+                   objc.sel_registerName(b"authorizationStatusForMediaType:"),
+                   ctypes.c_void_p.in_dll(av, "AVMediaTypeVideo"))
+    except (OSError, AttributeError, ValueError):
+        return None
 
 
 def _backend() -> int:
@@ -37,10 +65,15 @@ class OpenCVCamera:
         self.index, self.width, self.height = index, width, height
         self.cap: cv2.VideoCapture | None = None
 
+    def permission(self) -> int | None:
+        return camera_permission()
+
     def open(self) -> bool:
         cap = cv2.VideoCapture(self.index, _backend())
         if not cap.isOpened():
             cap.release()
+            if self.permission() not in (None, ALLOWED):
+                return False    # another backend would only repeat the same refusal
             cap = cv2.VideoCapture(self.index)  # let OpenCV pick a backend
         if not cap.isOpened():
             return False
@@ -114,11 +147,14 @@ class CameraWorker(QThread):
 
     frame_ready = Signal(object)        # np.ndarray (BGR)
     error = Signal(str)
+    waiting = Signal(str)               # macOS is asking the user for permission
 
     def __init__(self, source: FrameSource, open_timeout: float = 10.0, parent=None):
         super().__init__(parent)
         self.source = source
         self.open_timeout = open_timeout
+        # Only a real camera needs permission, not a picture used as one.
+        self.permission = getattr(source, "permission", lambda: None)
         self._stop = threading.Event()
         self._lock = threading.Lock()
         self._latest: np.ndarray | None = None
@@ -129,19 +165,40 @@ class CameraWorker(QThread):
             self._pending = False
             return None if self._latest is None else self._latest.copy()
 
-    def stop(self) -> None:
+    def stop(self, timeout_ms: int = 3000) -> bool:
+        """Ask the thread to finish. False if it is still busy after the wait."""
         self._stop.set()
-        self.wait(3000)
+        return self.wait(timeout_ms)
 
-    def run(self) -> None:  # noqa: D401 - QThread entry point
-        t0 = time.monotonic()
-        opened = False
-        while not self._stop.is_set() and time.monotonic() - t0 < self.open_timeout:
+    def _open(self) -> bool:
+        """Open the camera, retrying for ``open_timeout`` seconds.
+
+        The first try makes macOS ask for permission. Each try prints several
+        lines, so while the question is on screen we only check for the answer,
+        and that wait doesn't count towards the timeout.
+        """
+        deadline = time.monotonic() + self.open_timeout
+        while not self._stop.is_set():
+            if self.permission() in (DENIED, RESTRICTED):
+                return False
             if self.source.open():
-                opened = True
-                break
-            time.sleep(0.5)
-        if not opened:
+                return True
+            if self.permission() == NOT_ASKED:
+                self.waiting.emit("Waiting for permission to use the camera. "
+                                  "Choose Allow when macOS asks.")
+                while self.permission() == NOT_ASKED:
+                    if self._stop.wait(0.25):
+                        return False
+                deadline = time.monotonic() + self.open_timeout
+                continue
+            if time.monotonic() >= deadline or self._stop.wait(0.5):
+                return False
+        return False
+
+    def run(self) -> None:
+        if not self._open():
+            if self._stop.is_set():
+                return      # closed or switched away: nothing to report
             self.error.emit(
                 "Could not open the camera. On macOS, allow your terminal app under "
                 "System Settings > Privacy & Security > Camera, then restart ArtCam."
@@ -156,7 +213,7 @@ class CameraWorker(QThread):
                     if misses > 50:
                         self.error.emit("Camera stopped delivering frames.")
                         return
-                    time.sleep(0.02)
+                    self._stop.wait(0.02)
                     continue
                 misses = 0
                 with self._lock:

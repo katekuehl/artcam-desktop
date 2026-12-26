@@ -65,11 +65,12 @@ class InferenceWorker(QThread):
             self._preview = PreviewJob(frame, style, max_side)
             self._cv.notify()
 
-    def stop(self) -> None:
+    def stop(self, timeout_ms: int = 10000) -> bool:
+        """Ask the thread to finish. False if it is still busy after the wait."""
         with self._cv:
             self._stop = True
             self._cv.notify()
-        self.wait(10000)
+        return self.wait(timeout_ms)
 
     # -- worker thread ----------------------------------------------------------
     def run(self) -> None:

@@ -10,7 +10,6 @@ import pytest
 
 from artcam import models
 
-
 PAYLOAD = b"fake onnx bytes" * 100
 PAYLOAD_SHA = hashlib.sha256(PAYLOAD).hexdigest()
 
@@ -44,6 +43,11 @@ def test_registry():
         assert re.search(r", (c\. )?1[89]\d\d$", s.artwork)   # artist and date are recorded
         assert s.bundled != bool(s.urls)
         assert s.bundled or len(s.sha256) == 64
+
+
+def test_udnie_is_at_the_top_of_its_hugging_face_repo():
+    assert models.STYLES["udnie"].urls[0] == (
+        "https://huggingface.co/onnxmodelzoo/udnie-9/resolve/main/udnie-9.onnx")
 
 
 def test_bundled_styles_match_assets(tmp_path):

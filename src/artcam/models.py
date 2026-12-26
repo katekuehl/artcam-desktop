@@ -9,11 +9,11 @@ Every style is based on an artwork that is out of copyright (checked
   * Downloaded: Udnie, a "fast neural style" ONNX model (opset 9) from the ONNX
     Model Zoo, trained with the PyTorch examples TransformerNet (BSD-3-Clause).
 
-Udnie hosting (checked 2026-12-21):
-  * Primary: Hugging Face repo ``onnxmodelzoo/udnie-9``. The model card metadata
-    says Apache-2.0 while the README body says BSD-3-Clause.
+Udnie hosting (checked 2026-12-26):
+  * Primary: Hugging Face repo ``onnxmodelzoo/udnie-9``. The file is at the top
+    level, not in a ``model`` folder as in the GitHub zoo. The card metadata says Apache-2.0 while the README body says BSD-3-Clause.
   * Fallback: the GitHub LFS media URL from ``onnx/models``. The zoo README says
-    GitHub LFS downloads were retired on 1 Jul 2025, but on 2026-12-21 the URL
+    GitHub LFS downloads were retired on 1 Jul 2025, but on 2026-12-26 the URL
     still served the file. That may stop at any time.
 
 A download is only kept if it matches the recorded SHA-256; otherwise the next
@@ -27,13 +27,13 @@ import os
 import shutil
 import tempfile
 import urllib.request
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable, Iterable
 
 from platformdirs import user_cache_dir
 
-HF_BASE = "https://huggingface.co/onnxmodelzoo/udnie-9/resolve/main/model"
+HF_BASE = "https://huggingface.co/onnxmodelzoo/udnie-9/resolve/main"
 GH_BASE = (
     "https://media.githubusercontent.com/media/onnx/models/main/"
     "validated/vision/style_transfer/fast_neural_style/model"
