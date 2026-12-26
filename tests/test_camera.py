@@ -45,6 +45,7 @@ class FakeCapture:
 def capture(monkeypatch):
     class Capture(FakeCapture):
         working, frames, made = {camera._backend()}, [FRAME], []
+    monkeypatch.setattr(camera, "camera_permission", lambda: None)   # don't ask the real Mac
     monkeypatch.setattr(camera.cv2, "VideoCapture", Capture)
     return Capture
 
@@ -163,6 +164,9 @@ class CountingCamera(FakeCamera):
         super().__init__(FRAME, fps=500)
         self.answer, self.tries = answer, 0
 
+    def permission(self):
+        return self.answer["now"]
+
     def open(self):
         self.tries += 1
         return self.answer["now"] == camera.ALLOWED
@@ -172,7 +176,7 @@ class CountingCamera(FakeCamera):
 def test_worker_waits_quietly_for_permission(qapp, wait_until):
     answer = {"now": camera.NOT_ASKED}
     cam = CountingCamera(answer)
-    w = CameraWorker(cam, open_timeout=0.2, permission=lambda: answer["now"])
+    w = CameraWorker(cam, open_timeout=0.2)
     messages, errors = [], []
     w.waiting.connect(messages.append)
     w.error.connect(errors.append)
@@ -188,7 +192,7 @@ def test_worker_waits_quietly_for_permission(qapp, wait_until):
 @pytest.mark.gui
 def test_worker_reports_denied_permission_without_opening(qapp, wait_until):
     cam = CountingCamera({"now": camera.DENIED})
-    w = CameraWorker(cam, permission=lambda: camera.DENIED)
+    w = CameraWorker(cam)
     errors = []
     w.error.connect(errors.append)
     w.start()
@@ -198,8 +202,17 @@ def test_worker_reports_denied_permission_without_opening(qapp, wait_until):
 
 
 @pytest.mark.gui
+def test_a_picture_needs_no_camera_permission(qapp, wait_until, monkeypatch):
+    monkeypatch.setattr(camera, "camera_permission", lambda: camera.DENIED)
+    w = CameraWorker(FakeCamera(FRAME, fps=500))
+    w.start()
+    assert wait_until(lambda: w.latest() is not None)
+    assert w.stop()
+
+
+@pytest.mark.gui
 def test_worker_stops_while_waiting_for_permission(qapp, wait_until):
-    w = CameraWorker(CountingCamera({"now": camera.NOT_ASKED}), permission=lambda: camera.NOT_ASKED)
+    w = CameraWorker(CountingCamera({"now": camera.NOT_ASKED}))
     messages, errors = [], []
     w.waiting.connect(messages.append)
     w.error.connect(errors.append)

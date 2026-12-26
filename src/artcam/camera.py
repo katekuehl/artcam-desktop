@@ -10,7 +10,6 @@ import ctypes
 import sys
 import threading
 import time
-from collections.abc import Callable
 from typing import Protocol
 
 import cv2
@@ -19,6 +18,8 @@ from PySide6.QtCore import QThread, Signal
 
 
 class FrameSource(Protocol):
+    """A source may also have ``permission()``; see ``camera_permission``."""
+
     def open(self) -> bool: ...
     def read(self) -> np.ndarray | None: ...
     def release(self) -> None: ...
@@ -64,11 +65,14 @@ class OpenCVCamera:
         self.index, self.width, self.height = index, width, height
         self.cap: cv2.VideoCapture | None = None
 
+    def permission(self) -> int | None:
+        return camera_permission()
+
     def open(self) -> bool:
         cap = cv2.VideoCapture(self.index, _backend())
         if not cap.isOpened():
             cap.release()
-            if camera_permission() not in (None, ALLOWED):
+            if self.permission() not in (None, ALLOWED):
                 return False    # another backend would only repeat the same refusal
             cap = cv2.VideoCapture(self.index)  # let OpenCV pick a backend
         if not cap.isOpened():
@@ -145,12 +149,12 @@ class CameraWorker(QThread):
     error = Signal(str)
     waiting = Signal(str)               # macOS is asking the user for permission
 
-    def __init__(self, source: FrameSource, open_timeout: float = 10.0, parent=None,
-                 permission: Callable[[], int | None] = camera_permission):
+    def __init__(self, source: FrameSource, open_timeout: float = 10.0, parent=None):
         super().__init__(parent)
         self.source = source
         self.open_timeout = open_timeout
-        self.permission = permission
+        # Only a real camera needs permission, not a picture used as one.
+        self.permission = getattr(source, "permission", lambda: None)
         self._stop = threading.Event()
         self._lock = threading.Lock()
         self._latest: np.ndarray | None = None
