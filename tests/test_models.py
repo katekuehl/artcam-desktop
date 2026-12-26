@@ -45,6 +45,11 @@ def test_registry():
         assert s.bundled or len(s.sha256) == 64
 
 
+def test_udnie_is_at_the_top_of_its_hugging_face_repo():
+    assert models.STYLES["udnie"].urls[0] == (
+        "https://huggingface.co/onnxmodelzoo/udnie-9/resolve/main/udnie-9.onnx")
+
+
 def test_bundled_styles_match_assets(tmp_path):
     bundled = {k for k, s in models.STYLES.items() if s.bundled}
     with np.load(models.STYLE_VALUES) as f:
