@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import sys
+
 import cv2
 import numpy as np
 import pytest
@@ -84,6 +86,24 @@ def test_reports_failure_when_no_backend_opens(capture):
     assert cam.cap is None and cam.read() is None
 
 
+def test_a_refused_camera_is_only_tried_once(capture, monkeypatch):
+    capture.working = set()
+    monkeypatch.setattr(camera, "camera_permission", lambda: camera.NOT_ASKED)
+    assert not OpenCVCamera(0).open()
+    assert len(capture.made) == 1
+
+
+def test_permission_is_only_asked_on_macos(monkeypatch):
+    monkeypatch.setattr(camera.sys, "platform", "linux")
+    assert camera.camera_permission() is None
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="asks macOS itself")
+def test_permission_from_macos():
+    assert camera.camera_permission() in (
+        camera.NOT_ASKED, camera.RESTRICTED, camera.DENIED, camera.ALLOWED)
+
+
 def test_fake_camera_loads_a_file(tmp_path):
     p = tmp_path / "photo é.png"
     p.write_bytes(cv2.imencode(".png", FRAME)[1].tobytes())
@@ -132,3 +152,58 @@ def test_worker_survives_a_brief_glitch(qapp, wait_until, capture):
     assert wait_until(lambda: (f := w.latest()) is not None and (f == 7).all())
     w.stop()
     assert errors == []
+
+
+# -- permission ------------------------------------------------------------------
+
+class CountingCamera(FakeCamera):
+    """Opens only once permission is given, and counts the tries."""
+
+    def __init__(self, answer):
+        super().__init__(FRAME, fps=500)
+        self.answer, self.tries = answer, 0
+
+    def open(self):
+        self.tries += 1
+        return self.answer["now"] == camera.ALLOWED
+
+
+@pytest.mark.gui
+def test_worker_waits_quietly_for_permission(qapp, wait_until):
+    answer = {"now": camera.NOT_ASKED}
+    cam = CountingCamera(answer)
+    w = CameraWorker(cam, open_timeout=0.2, permission=lambda: answer["now"])
+    messages, errors = [], []
+    w.waiting.connect(messages.append)
+    w.error.connect(errors.append)
+    w.start()
+    assert wait_until(lambda: messages)
+    assert not wait_until(lambda: errors, 1.0)      # longer than open_timeout
+    assert cam.tries == 1 and len(messages) == 1    # one question, no flood
+    answer["now"] = camera.ALLOWED
+    assert wait_until(lambda: w.latest() is not None)
+    assert w.stop() and cam.tries == 2 and errors == []
+
+
+@pytest.mark.gui
+def test_worker_reports_denied_permission_without_opening(qapp, wait_until):
+    cam = CountingCamera({"now": camera.DENIED})
+    w = CameraWorker(cam, permission=lambda: camera.DENIED)
+    errors = []
+    w.error.connect(errors.append)
+    w.start()
+    assert wait_until(lambda: errors, 5)
+    assert "Privacy & Security" in errors[0] and cam.tries == 0
+    assert w.stop()
+
+
+@pytest.mark.gui
+def test_worker_stops_while_waiting_for_permission(qapp, wait_until):
+    w = CameraWorker(CountingCamera({"now": camera.NOT_ASKED}), permission=lambda: camera.NOT_ASKED)
+    messages, errors = [], []
+    w.waiting.connect(messages.append)
+    w.error.connect(errors.append)
+    w.start()
+    assert wait_until(lambda: messages)
+    assert w.stop()
+    assert not wait_until(lambda: errors, 0.2)

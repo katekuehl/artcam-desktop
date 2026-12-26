@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import argparse
+import os
+import signal
 import sys
 from pathlib import Path
 
 import cv2
 import numpy as np
-from PySide6.QtCore import Qt, Slot
+from PySide6.QtCore import QThread, Qt, Slot
 from PySide6.QtGui import QImage, QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
@@ -35,6 +37,18 @@ from .stylize import Stylizer
 
 CAPTURE_SIZES = [("512 px", 512), ("768 px", 768), ("1024 px", 1024),
                  ("1080 px", 1080), ("Full", 0)]
+
+# Threads that were asked to stop but were still busy, such as a camera that is
+# slow to open. Qt ends the program if a running thread object is deleted, so
+# they are kept here until they finish.
+_finishing: set[QThread] = set()
+
+
+def _keep_until_finished(thread: QThread) -> None:
+    _finishing.add(thread)
+    thread.finished.connect(lambda: _finishing.discard(thread))
+    if thread.isFinished():     # it finished just before we started listening
+        _finishing.discard(thread)
 
 
 def bgr_to_pixmap(bgr: np.ndarray) -> QPixmap:
@@ -86,6 +100,8 @@ class MainWindow(QMainWindow):
         self.last_style: str = ""
         self.last_saved: tuple[Path, Path] | None = None
         self.pending_capture: int | None = None
+        self._preview_style: str = ""       # style of the live picture on screen
+        self._shut_down = False
 
         self.infer = InferenceWorker(stylizer)
         self.infer.capture_done.connect(self.on_capture_done)
@@ -157,7 +173,8 @@ class MainWindow(QMainWindow):
 
         ba = QGridLayout()
         ba.addWidget(QLabel("Before"), 0, 0)
-        ba.addWidget(QLabel("After"), 0, 1)
+        self.after_title = QLabel("After")
+        ba.addWidget(self.after_title, 0, 1)
         ba.addWidget(self.before, 1, 0)
         ba.addWidget(self.after, 1, 1)
 
@@ -190,6 +207,8 @@ class MainWindow(QMainWindow):
     def _style_changed(self) -> None:
         self.cfg.style = self.style
         self._persist()
+        if self.live_box.isChecked():
+            self.statusBar().showMessage(f"Switching to {models.STYLES[self.style].label}...")
 
     def _size_changed(self) -> None:
         self.cfg.capture_max_side = int(self.size_box.currentData())
@@ -211,11 +230,13 @@ class MainWindow(QMainWindow):
         self.camera = CameraWorker(source)
         self.camera.frame_ready.connect(self.on_frame)
         self.camera.error.connect(self.on_camera_error)
+        self.camera.waiting.connect(self.on_camera_waiting)
         self.camera.start()
 
     def stop_camera(self) -> None:
         if self.camera is not None:
-            self.camera.stop()
+            if not self.camera.stop():
+                _keep_until_finished(self.camera)
             self.camera = None
 
     @Slot(object)
@@ -226,16 +247,29 @@ class MainWindow(QMainWindow):
         if self.live_box.isChecked():
             if not self.infer.preview_busy:
                 self.infer.submit_preview(frame, self.style, self.cfg.preview_max_side)
+            if self._preview_style != self.style:
+                # The first picture in a new style can take a few seconds. Show the
+                # plain camera until then, not the old style.
+                self.preview.set_image(frame)
         else:
             self.preview.set_image(frame)
 
     @Slot(object, str)
     def on_preview_done(self, out: np.ndarray, style: str) -> None:
+        if style != self.style:
+            return      # started before the style was switched
         if self.live_box.isChecked() and self.camera is not None:
+            self._preview_style = style
             self.preview.set_image(out)
             s = self.infer.stylizer
             self.statusBar().showMessage(
                 f"Live {style}: {s.last_seconds * 1000:.0f} ms ({s.last_provider})")
+
+    @Slot(str)
+    def on_camera_waiting(self, msg: str) -> None:
+        if self.sender() in (None, self.camera):
+            self.preview.setText(msg)
+            self.statusBar().showMessage(msg)
 
     @Slot(str)
     def on_camera_error(self, msg: str) -> None:
@@ -254,7 +288,9 @@ class MainWindow(QMainWindow):
             return None
         self.before.set_image(frame)
         self.after.set_image(None)
-        self.after.setText("Stylizing...")
+        label = models.STYLES[self.style].label
+        self.after_title.setText("After")
+        self.after.setText(f"Painting in the style of {label}...")
         self.capture_btn.setEnabled(False)
         self.pending_capture = self.infer.submit_capture(
             frame, self.style, int(self.size_box.currentData()))
@@ -267,6 +303,7 @@ class MainWindow(QMainWindow):
         self.last_original, self.last_stylized, self.last_style = orig, out, style
         self.before.set_image(orig)
         self.after.set_image(out)
+        self.after_title.setText(f"After: {models.STYLES[style].label}")
         self.save_btn.setEnabled(True)
         self.statusBar().showMessage(
             f"{models.STYLES[style].label}: {secs:.2f} s on {provider or 'CPU'} "
@@ -303,8 +340,12 @@ class MainWindow(QMainWindow):
 
     # -- shutdown ------------------------------------------------------------------
     def shutdown(self) -> None:
+        if self._shut_down:
+            return      # closing the window and quitting both end up here
+        self._shut_down = True
         self.stop_camera()
-        self.infer.stop()
+        if not self.infer.stop():
+            _keep_until_finished(self.infer)
 
     def closeEvent(self, e):
         self.shutdown()
@@ -329,7 +370,16 @@ def main(argv: list[str] | None = None) -> int:
     stylizer = Stylizer(providers=choose_providers(forced=args.provider))
     win = MainWindow(source_factory=factory, stylizer=stylizer, cfg=cfg)
     win.show()
-    return app.exec()
+    app.aboutToQuit.connect(win.shutdown)           # however the app is quit
+    signal.signal(signal.SIGINT, signal.SIG_DFL)    # Ctrl+C in the terminal just ends it
+    code = app.exec()
+    if _finishing:
+        # A thread is stuck in a system call. Leaving normally would delete it
+        # while it runs, which Qt reports as a crash.
+        sys.stdout.flush()
+        sys.stderr.flush()
+        os._exit(code)
+    return code
 
 
 if __name__ == "__main__":

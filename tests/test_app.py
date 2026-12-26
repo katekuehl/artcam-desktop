@@ -2,6 +2,12 @@
 
 from __future__ import annotations
 
+import os
+import subprocess
+import sys
+import textwrap
+import threading
+
 import cv2
 import numpy as np
 import pytest
@@ -141,7 +147,139 @@ def test_nothing_to_save_or_capture_yet(make_window):
     assert win.statusBar().currentMessage() == "No camera frame yet."
 
 
+# -- switching style -----------------------------------------------------------
+
+class SlowStylizer(StubStylizer):
+    """Holds back one style until ``release`` is set, like a model that loads slowly."""
+
+    def __init__(self, slow):
+        super().__init__()
+        self.slow, self.started, self.release = slow, threading.Event(), threading.Event()
+
+    def run(self, bgr, style, max_side=512, keep_size=True):
+        if style == self.slow:
+            self.started.set()
+            self.release.wait(20)
+        return super().run(bgr, style, max_side, keep_size)
+
+
+def pick(win, style):
+    win.style_box.setCurrentIndex(win.style_box.findData(style))
+
+
+def record_preview(win, monkeypatch):
+    """Note whether each picture shown is painted (inverted) or plain camera."""
+    shown = []
+    plain = demo_frame(48, 64)[20:, 20:]
+    real = win.preview.set_image
+
+    def set_image(img):
+        if img is not None:
+            shown.append("plain" if np.array_equal(img[20:, 20:], plain) else "painted")
+        real(img)
+    monkeypatch.setattr(win.preview, "set_image", set_image)
+    return shown
+
+
+def test_live_preview_drops_the_old_style_at_once(make_window, wait_until, monkeypatch):
+    win = make_window(live_stylize=True, style="scream")
+    shown = record_preview(win, monkeypatch)
+    assert wait_until(lambda: "painted" in shown)
+    slow = win.infer.stylizer = SlowStylizer("great-wave")
+    pick(win, "great-wave")
+    assert "Great Wave" in win.statusBar().currentMessage()
+    assert wait_until(slow.started.is_set)
+    shown.clear()
+    assert wait_until(lambda: len(shown) >= 5)
+    assert set(shown) == {"plain"}              # the camera, not The Scream
+    slow.release.set()
+    assert wait_until(lambda: "painted" in shown)
+
+
+def test_a_late_preview_in_the_old_style_is_not_shown(make_window, wait_until, monkeypatch):
+    win = make_window(live_stylize=True, style="scream")
+    slow = win.infer.stylizer = SlowStylizer("scream")
+    assert wait_until(slow.started.is_set)
+    pick(win, "great-wave")
+    done = []
+    win.infer.preview_done.connect(lambda _img, style: done.append((style, win._preview_style)))
+    slow.release.set()
+    assert wait_until(lambda: any(style == "great-wave" for style, _ in done))
+    assert ("scream", "scream") not in done
+
+
+def test_capture_right_after_switching_uses_the_new_style(make_window, wait_until):
+    win = make_window(live_stylize=True, style="scream")
+    slow = win.infer.stylizer = SlowStylizer("scream")
+    assert wait_until(has_frame(win)) and wait_until(slow.started.is_set)
+    pick(win, "great-wave")
+    win.capture()
+    assert "Great Wave" in win.after.text()
+    slow.release.set()
+    assert wait_until(lambda: win.last_stylized is not None)
+    assert win.last_style == "great-wave"
+    assert win.after_title.text() == "After: Great Wave"
+    pick(win, "scream")
+    assert win.after_title.text() == "After: Great Wave"    # still says what the picture is
+
+
 # -- when things go wrong ------------------------------------------------------
+
+class StuckCamera(FakeCamera):
+    """Blocks while opening, like a camera waiting on the system."""
+
+    def __init__(self, release):
+        super().__init__(demo_frame(48, 64))
+        self.release_open = release
+
+    def open(self):
+        self.release_open.wait(20)
+        return False
+
+
+def test_a_stuck_camera_is_kept_until_it_finishes(make_window, wait_until, monkeypatch):
+    real_stop = app_mod.CameraWorker.stop
+    monkeypatch.setattr(app_mod.CameraWorker, "stop", lambda self: real_stop(self, 50))
+    release = threading.Event()
+    win = make_window(lambda i: StuckCamera(release) if i == 0 else FakeCamera(demo_frame(48, 64), fps=200))
+    win.cam_spin.setValue(1)
+    assert len(app_mod._finishing) == 1         # not deleted while it is running
+    assert wait_until(has_frame(win))           # and the new camera works meanwhile
+    release.set()
+    assert wait_until(lambda: not app_mod._finishing)
+
+
+def test_quitting_with_a_stuck_camera_does_not_crash(tmp_path):
+    script = textwrap.dedent("""
+        import sys, threading
+        from PySide6.QtCore import QTimer
+        from artcam import app, camera
+        class Stuck(camera.FakeCamera):
+            def __init__(self, index): super().__init__()
+            def open(self): threading.Event().wait(60)
+        app.OpenCVCamera = Stuck
+        real = app.CameraWorker.stop
+        app.CameraWorker.stop = lambda self: real(self, 100)
+        window = app.MainWindow
+        class Window(window):
+            def show(self):
+                super().show()
+                QTimer.singleShot(200, self.close)
+        app.MainWindow = Window
+        sys.exit(app.main([]))
+    """)
+    r = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, timeout=50,
+                       env={**os.environ, "ARTCAM_CONFIG_DIR": str(tmp_path),
+                            "QT_QPA_PLATFORM": "offscreen"})
+    assert r.returncode == 0, r.stderr
+    assert "Destroyed while thread" not in r.stderr
+
+
+def test_window_says_when_it_waits_for_permission(make_window, wait_until):
+    win = make_window()
+    win.camera.waiting.emit("Choose Allow")
+    assert win.preview.text() == "Choose Allow"
+
 
 def test_capture_failure_is_shown_and_recoverable(make_window, wait_until, popups):
     win = make_window()
