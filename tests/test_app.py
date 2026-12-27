@@ -268,7 +268,7 @@ def test_quitting_with_a_stuck_camera_does_not_crash(tmp_path):
         app.MainWindow = Window
         sys.exit(app.main([]))
     """)
-    r = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, timeout=50,
+    r = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, timeout=50, check=False,
                        env={**os.environ, "ARTCAM_CONFIG_DIR": str(tmp_path),
                             "QT_QPA_PLATFORM": "offscreen"})
     assert r.returncode == 0, r.stderr

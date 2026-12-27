@@ -55,7 +55,7 @@ def fit_size(h: int, w: int, max_side: int | None, multiple: int = 4) -> tuple[i
         s = max_side / max(h, w)
         h, w = h * s, w * s
     def r(v: float) -> int:
-        return max(multiple, int(round(v / multiple)) * multiple)
+        return max(multiple, round(v / multiple) * multiple)
     return r(h), r(w)
 
 
