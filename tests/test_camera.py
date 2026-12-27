@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+from typing import ClassVar
 
 import cv2
 import numpy as np
@@ -18,9 +19,9 @@ class FakeCapture:
     """Stands in for cv2.VideoCapture. ``working`` lists the backends that open
     (None means "let OpenCV pick"); ``frames`` is what read() hands out."""
 
-    working: set = {None}
-    frames: list = [FRAME]
-    made: list = []
+    working: ClassVar[set] = {None}
+    frames: ClassVar[list] = [FRAME]
+    made: ClassVar[list] = []
 
     def __init__(self, index, backend=None):
         self.index, self.backend = index, backend

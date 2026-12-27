@@ -131,6 +131,7 @@ needs, so any resolution works. Sides are rounded to multiples of 4.
 
 ```bash
 uv sync                       # includes pytest (dev group)
+uv run ruff check .           # lint
 uv run pytest -q              # unit + headless GUI tests
 uv run pytest -q --cov        # same, with coverage (must stay above 90%)
 ```
@@ -155,7 +156,7 @@ scripts/       fetch_models.py, bench.py, build_styles.py
 packaging/       PyInstaller spec (Linux build tested; macOS/Windows not yet)
 tests/
   reference/     expected output per style
-.github/         runs the tests on macOS, Windows and Linux
+.github/         runs the linter, and the tests on macOS, Windows and Linux
 ```
 
 ## Benchmarks
