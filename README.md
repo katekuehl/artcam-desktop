@@ -4,6 +4,10 @@ A desktop webcam photo booth: live preview, pick a style, capture, and get a
 painted version of the photo in about a second. Everything runs on your own
 machine with ONNX Runtime. No cloud API is used.
 
+![The ArtCam window: a photo of a cat, and below it the same photo painted in the style of The Great Wave](docs/screenshot.jpg)
+
+Photo: Stefan van der Walt, CC0.
+
 A new app inspired by my 2016 ArtCam project, which used the DeepArt.io API.
 That API no longer exists.
 
