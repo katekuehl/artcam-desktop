@@ -21,7 +21,7 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@v7
       - run: uv run --locked --only-dev ruff check .
 
   test:
@@ -36,7 +36,7 @@ jobs:
       ARTCAM_MODELS_DIR: ${{ github.workspace }}/.models
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@v7
         with:
           enable-cache: true
       - name: Install the libraries Qt needs
